@@ -1,0 +1,374 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ===============================================
+// BLOQUE I: CORE Y RELACIONES DE SEGURIDAD/SISTEMA
+// ===============================================
+
+// 6. UsuariosSistema (N:1 Roles)
+model UsuariosSistema {
+  idUsuariosSistema Int       @id @default(autoincrement())
+  nombreUsuario     String    @unique
+  contrasenaHash    String
+  correo            String    @unique
+  nombres           String
+  apellidos         String
+  rolId             Int
+  estado            String    @default("Activo")
+  fechaRegistro     DateTime  @default(now())
+
+  // Relaciones
+  rol                Roles?             @relation(fields: [rolId], references: [idRoles])
+  alertasVehiculo    AlertasVehiculo[]
+  eventosSistema     EventosSistema[]
+  
+  configuracionSeguridad ConfiguracionSeguridad? 
+}
+
+// 7. Roles (1:N UsuariosSistema)
+model Roles {
+  idRoles           Int       @id @default(autoincrement())
+  nombreRol         String    @unique
+  descripcion       String?
+
+  // Relación
+  usuariosSistema   UsuariosSistema[]
+}
+
+// 12. ConfiguracionSeguridad (1:1 UsuariosSistema - Opcional)
+model ConfiguracionSeguridad {
+  idConfiguracion Int       @id @default(autoincrement())
+  usuarioId       Int       @unique 
+  autenticacionDosFactor  Boolean   @default(false)
+  ultimaActualizacion     DateTime  @default(now())
+  
+  // Relación
+  usuarioSistema    UsuariosSistema @relation(fields: [usuarioId], references: [idUsuariosSistema])
+}
+
+// 25. EventosSistema (Auditoría) (N:1 UsuariosSistema - Opcional)
+model EventosSistema {
+  idEvento          Int       @id @default(autoincrement())
+  timestamp         DateTime  @default(now())
+  tipoEvento        String
+  descripcion       String
+  entidadAfectada   String?
+  idEntidadAfectada Int?
+  usuarioSistemaId  Int?
+
+  // Relación
+  usuarioSistema    UsuariosSistema? @relation(fields: [usuarioSistemaId], references: [idUsuariosSistema])
+}
+
+// ===============================================
+// BLOQUE II: PERSONAS Y VEHÍCULOS
+// ===============================================
+
+// 2. Clientes (1:N ContactosEmergencia, N:1 ClientesHasCalificacion)
+model Clientes {
+  idClientes          Int                 @id @default(autoincrement())
+  nombres             String
+  apellidos           String
+  telefono            String              @unique
+  correo              String?             @unique
+  fechaRegistro       DateTime            @default(now())
+
+  // Relaciones
+  contactosEmergencia ContactosEmergencia[]
+  servicios           Servicio[]
+  calificacionesEmitidas ClientesHasCalificacion[] 
+}
+
+// 3. Conductores (1:N Vehiculo, N:1 ConductoresHasCalificacion)
+model Conductores {
+  idConductores       Int                 @id @default(autoincrement())
+  nombres             String
+  apellidos           String
+  licencia            String              @unique
+  telefono            String              @unique
+  estado              String              @default("Disponible")
+  fechaContratacion   DateTime            @default(now())
+
+  // Relaciones
+  vehiculo            Vehiculo[]
+  servicios           Servicio[]
+  calificacionesRecibidas ConductoresHasCalificacion[] 
+}
+
+// 4. Vehiculo (N:1 Conductores, 1:N AlertasVehiculo)
+model Vehiculo {
+  idVehiculo          Int               @id @default(autoincrement())
+  placa               String            @unique
+  modelo              String
+  anio                Int
+  conductorId         Int               @unique 
+
+  // Relaciones
+  conductor           Conductores       @relation(fields: [conductorId], references: [idConductores])
+  alertasVehiculo     AlertasVehiculo[]
+}
+
+// 8. AlertasVehiculo (N:1 Vehiculo)
+model AlertasVehiculo {
+  idAlerta            Int       @id @default(autoincrement())
+  vehiculoId          Int
+  usuarioSistemaId    Int?      
+  tipoAlerta          String
+  timestamp           DateTime  @default(now())
+  estado              String    @default("Nueva")
+
+  // Relaciones
+  vehiculo            Vehiculo         @relation(fields: [vehiculoId], references: [idVehiculo])
+  usuarioSistema      UsuariosSistema? @relation(fields: [usuarioSistemaId], references: [idUsuariosSistema])
+}
+
+// ===============================================
+// BLOQUE III: SERVICIOS Y TRANSACCIONES
+// ===============================================
+
+// 9. TiposServicio (1:N Servicio)
+model TiposServicio {
+  idTipoServicio      Int       @id @default(autoincrement())
+  nombreTipo          String    @unique
+  descripcion         String?
+
+  // Relación
+  servicios           Servicio[]
+}
+
+// 1. Servicio (N:1 Clientes, N:1 Conductores, N:1 TiposServicio)
+model Servicio {
+  idServicio          Int       @id @default(autoincrement())
+  clienteId           Int
+  conductorId         Int
+  tipoServicioId      Int
+  fechaHoraSolicitud  DateTime  @default(now())
+  fechaHoraFin        DateTime?
+  estado              String    @default("Pendiente")
+  costoTotal          Float?
+
+  // Relaciones
+  cliente             Clientes    @relation(fields: [clienteId], references: [idClientes])
+  conductor           Conductores @relation(fields: [conductorId], references: [idConductores])
+  tipoServicio        TiposServicio @relation(fields: [tipoServicioId], references: [idTipoServicio])
+  
+  cancelacion         Cancelacion? 
+  pagos               Pagos[]    
+  historialLlamadas   HistorialLlamadas[]
+  chats               Chat[]
+}
+
+// 10. Cancelacion (1:1 Servicio)
+model Cancelacion {
+  idCancelacion       Int       @id @default(autoincrement())
+  servicioId          Int       @unique 
+  motivo              String
+  canceladoPor        String    
+  fechaHoraCancelacion DateTime @default(now())
+
+  // Relación
+  servicio            Servicio @relation(fields: [servicioId], references: [idServicio])
+}
+
+// 11. Pagos (N:1 Servicio)
+model Pagos {
+  idPago              Int       @id @default(autoincrement())
+  servicioId          Int
+  monto               Float
+  metodoPago          String
+  estadoPago          String    @default("Pendiente")
+  fechaPago           DateTime  @default(now())
+
+  // Relación
+  servicio            Servicio @relation(fields: [servicioId], references: [idServicio])
+}
+
+
+// ===============================================
+// BLOQUE IV: EMERGENCIAS Y SEGURIDAD (GEOLOCALIZADA)
+// ===============================================
+
+// 5. Emergencias (1:1 UbicacionEmergencia, 1:1 SoporteEmergencia)
+model Emergencias {
+  idEmergencia        Int                 @id @default(autoincrement())
+  descripcion         String?
+  estado              String              @default("Reportada")
+  fechaHoraReporte    DateTime            @default(now())
+
+  // Relaciones 1:1
+  ubicacion           UbicacionEmergencia? @relation("EmergenciaUbicacion")
+  soporte             SoporteEmergencia?   @relation("EmergenciaSoporte")
+  
+  // Relaciones 1:N
+  contactos           ContactosEmergencia[]
+  notificaciones      NotificacionesAutoridades[]
+  historialLlamadas   HistorialLlamadas[]
+  chats               Chat[]
+}
+
+// 15. UbicacionEmergencia (1:1 Emergencias)
+model UbicacionEmergencia {
+  idUbicacion         Int       @id @default(autoincrement())
+  emergenciaId        Int       @unique 
+  latitud             Float
+  longitud            Float
+  direccion           String?
+
+  // Relación
+  emergencia          Emergencias @relation("EmergenciaUbicacion", fields: [emergenciaId], references: [idEmergencia])
+}
+
+// 16. ContactosEmergencia (N:1 Clientes, N:1 Emergencias)
+model ContactosEmergencia {
+  idContacto          Int       @id @default(autoincrement())
+  clienteId           Int
+  emergenciaId        Int
+  nombreContacto      String
+  telefonoContacto    String
+  notificado          Boolean   @default(false)
+
+  // Relaciones
+  cliente             Clientes   @relation(fields: [clienteId], references: [idClientes])
+  emergencia          Emergencias @relation(fields: [emergenciaId], references: [idEmergencia])
+}
+
+// 17. NotificacionesAutoridades (N:1 Emergencias)
+model NotificacionesAutoridades {
+  idNotificacion      Int       @id @default(autoincrement())
+  emergenciaId        Int
+  autoridadNotificada String
+  fechaHoraNotificacion DateTime @default(now())
+  metodoNotificacion  String
+  estadoRespuesta     String?
+
+  // Relación
+  emergencia          Emergencias @relation(fields: [emergenciaId], references: [idEmergencia])
+}
+
+// 18. SoporteEmergencia (1:1 Emergencias, 1:N BitacoraSoporte)
+model SoporteEmergencia {
+  idSoporte           Int       @id @default(autoincrement())
+  emergenciaId        Int       @unique // Clave foránea única para la relación 1:1
+  horaInicio          DateTime  @default(now())
+  horaFin             DateTime?
+  estadoSoporte       String    @default("Activo")
+  responsable         String?   
+
+  // Relaciones
+  emergencia          Emergencias      @relation("EmergenciaSoporte", fields: [emergenciaId], references: [idEmergencia])
+  bitacoras           BitacoraSoporte[] // Relación 1:N
+}
+
+// 19. BitacoraSoporte (N:1 SoporteEmergencia)
+model BitacoraSoporte {
+  idBitacora          Int       @id @default(autoincrement())
+  soporteEmergenciaId Int
+  timestamp           DateTime  @default(now())
+  accion              String
+  detalles            String?
+
+  // Relación
+  soporteEmergencia   SoporteEmergencia @relation(fields: [soporteEmergenciaId], references: [idSoporte])
+}
+
+// 13. PalabrasClave (Diccionario)
+model PalabrasClave {
+  idPalabra           Int       @id @default(autoincrement())
+  palabra             String    @unique
+  categoria           String?  
+}
+
+// 14. DeteccionIA (Log de Detecciones)
+model DeteccionIA {
+  idDeteccion         Int       @id @default(autoincrement())
+  timestamp           DateTime  @default(now())
+  fuente              String   
+  textoAnalizado      String
+  resultado           String    
+}
+
+// ===============================================
+// BLOQUE V: LOGS DE COMUNICACIÓN Y FEEDBACK
+// ===============================================
+
+// 20. HistorialLlamadas (N:1 Servicio - Opcional, N:1 Emergencias - Opcional)
+model HistorialLlamadas {
+  idLlamada           Int       @id @default(autoincrement())
+  fechaHora           DateTime  @default(now())
+  tipoLlamada         String    
+  duracion            Int       @default(0) 
+  origen              String?
+  destino             String?
+  grabacionUrl        String?
+  servicioId          Int?
+  emergenciaId        Int?
+  
+  
+  servicio            Servicio?    @relation(fields: [servicioId], references: [idServicio])
+  emergencia          Emergencias? @relation(fields: [emergenciaId], references: [idEmergencia])
+
+  @@index([servicioId])
+  @@index([emergenciaId])
+}
+
+// 21. Chat (N:1 Servicio - Opcional, N:1 Emergencias - Opcional)
+model Chat {
+  idChat              Int       @id @default(autoincrement())
+  timestamp           DateTime  @default(now())
+  contenido           String
+  remitente           String    
+  servicioId          Int?
+  emergenciaId        Int?
+
+  // Relaciones opcionales y mutuamente excluyentes
+  servicio            Servicio?    @relation(fields: [servicioId], references: [idServicio])
+  emergencia          Emergencias? @relation(fields: [emergenciaId], references: [idEmergencia])
+
+  @@index([servicioId])
+  @@index([emergenciaId])
+}
+
+// 22. Calificacion (Maestro de Feedback)
+model Calificacion {
+  idCalificacion      Int       @id @default(autoincrement())
+  valor               Int       // 1 a 5 estrellas
+  comentario          String?
+  fechaCreacion       DateTime  @default(now())
+
+  // Relaciones inversas (para las tablas N:M)
+  clientesAsociados   ClientesHasCalificacion[]
+  conductoresAsociados ConductoresHasCalificacion[]
+}
+
+// 23. ClientesHasCalificacion (Tabla de Relación N:M)
+model ClientesHasCalificacion {
+  idClientesHasCalificacion Int @id @default(autoincrement())
+  clienteId                 Int 
+  calificacionId            Int @unique 
+
+  cliente                   Clientes     @relation(fields: [clienteId], references: [idClientes])
+  calificacion              Calificacion @relation(fields: [calificacionId], references: [idCalificacion], onDelete: Cascade)
+
+  @@unique([clienteId, calificacionId]) 
+}
+
+// 24. ConductoresHasCalificacion (Tabla de Relación N:M)
+model ConductoresHasCalificacion {
+  idConductoresHasCalificacion Int @id @default(autoincrement())
+  conductorId                  Int 
+  calificacionId               Int @unique 
+  conductor                    Conductores  @relation(fields: [conductorId], references: [idConductores])
+  calificacion                 Calificacion @relation(fields: [calificacionId], references: [idCalificacion], onDelete: Cascade)
+
+  @@unique([conductorId, calificacionId]) 
+}
